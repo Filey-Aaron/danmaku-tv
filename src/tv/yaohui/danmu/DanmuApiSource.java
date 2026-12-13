@@ -26,9 +26,6 @@ public class DanmuApiSource implements DanmakuSource {
     private static final String TAG = "DanmuApi";
     /** 首次抓某一集时服务端要真去上游拉，8 秒根本不够，超时等于自己制造失败 */
     private static final int TIMEOUT = 25000;
-    /** 候选条目标题得分低于这个值就当没搜到，免得拿同 IP 的另一部电影糊上去 */
-    private static final int MIN_SCORE = 20;
-
     /** 同一集反复开（暂停、退出去看一眼、抖动重建）不必每次都去问服务器，公共实例有限流 */
     private static final java.util.LinkedHashMap<String, List<DanmakuItem>> CACHE =
             new java.util.LinkedHashMap<String, List<DanmakuItem>>(16, 0.75f, true) {
@@ -130,6 +127,82 @@ public class DanmuApiSource implements DanmakuSource {
         return -1L;
     }
 
+    /**
+     * 判断搜索结果里的一个作品，是不是能和当前播放的内容对上（严格匹配）。
+     *
+     * 背景：弹幕源里同一个片名常有多部作品，例如搜「新世界」会同时返回
+     * 「新世界(2020)【国产剧】」「三人新世界(1990)【电影】」「天启Z：新世界(2026)【电影】」……
+     * 旧逻辑只比片名文字相似度，结果把国产剧的弹幕糊到了韩国电影《新世界》上。
+     *
+     * 严格规则（宁缺勿滥，宁可不显示也不挂错）：
+     *   1. 片名必须精确一致：把来源标题里的 (年份)、【类型】、from xxx 剥掉后，
+     *      剩下的干净片名要和播放器标题相等（忽略大小写/空格/标点）。
+     *      "新世界" ≠ "三人新世界" ≠ "天启Z：新世界"，一律拒绝。
+     *   2. 年份：两边都带年份且不一致 → 拒绝（2013 电影 vs 2020 剧）。
+     *   3. 类型：播放器无集号=电影，只认【电影】；有集号=剧集，只认剧集类。
+     *   4. 季号：两边都带季号且不一致 → 拒绝。
+     *
+     * @return 打分；返回 Integer.MIN_VALUE 表示坚决不匹配（宁可不显示）
+     */
+    private static int strictScore(String kw, MediaInfo info, String animeTitle) {
+        String clean = cleanTitle(animeTitle);
+        String wanted = cleanTitle(kw);   // 播放器标题同样剥掉 (年份)/季号，两边口径一致
+        if (clean.isEmpty() || wanted.isEmpty()) return Integer.MIN_VALUE;
+
+        // 1) 干净片名必须精确相等
+        if (!clean.equals(wanted)) return Integer.MIN_VALUE;
+
+        // 2) 年份：两边都带且不一致 → 拒绝
+        int srcYear = yearOf(animeTitle);
+        int wantYear = yearOf(kw);
+        if (srcYear > 0 && wantYear > 0 && srcYear != wantYear) return Integer.MIN_VALUE;
+
+        // 3) 类型：无集号=电影只认电影；有集号=剧集不认电影
+        boolean isMovie = isMovieTitle(animeTitle);
+        if (info.episode <= 0) {
+            // 播放器没报集号，当电影/单集处理：只要源明确标成剧集(多集)就拒绝
+            if (isSeriesTitle(animeTitle)) return Integer.MIN_VALUE;
+        } else {
+            // 播放器报了集号，是剧集：源明确标成电影就拒绝
+            if (isMovie) return Integer.MIN_VALUE;
+        }
+
+        // 4) 季号：两边都带且不一致 → 拒绝
+        int srcSeason = parseSeason(animeTitle);
+        if (info.season > 0 && srcSeason > 0 && srcSeason != info.season) return Integer.MIN_VALUE;
+
+        return 100;
+    }
+
+    /** 剥掉来源标题的 (年份)、【类型】、from xxx、-"来源" 等后缀，留下干净片名 */
+    private static String cleanTitle(String animeTitle) {
+        if (animeTitle == null) return "";
+        String s = animeTitle;
+        s = s.replaceAll("\\s*from\\s+\\S.*$", "");            // from iqiyi / from 360
+        s = s.replaceAll("[（(【\\[][^）)】\\]]*[）)】\\]]", " "); // (2020) 【国产剧】
+        s = s.replaceAll("(?i)\\b(?:第\\s*[一二三四五六七八九十\\d]+\\s*季|season\\s*\\d+|s\\d{1,2})\\b.*$", " ");
+        s = s.replaceAll("\\s*(?:19|20)\\d{2}\\s*$", "");       // 结尾裸年份 2020
+        return norm(s);
+    }
+
+    /** 标题里明确带【电影】/【剧场版】/Movie 标记 → 电影 */
+    private static boolean isMovieTitle(String t) {
+        return t != null && t.matches("(?i).*(【电影】|【剧场版】|【电影版】|movie|剧场版).*");
+    }
+
+    /** 标题里明确带【电视剧】/【国产剧】/【动漫】/【综艺】/【纪录片】等 → 剧集 */
+    private static boolean isSeriesTitle(String t) {
+        return t != null && t.matches("(?i).*【(电视剧|国产剧|动漫|动画|综艺|纪录片|剧集)】.*");
+    }
+
+    /** 取 4 位年份；没有返回 0 */
+    private static int yearOf(String t) {
+        if (t == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(19\\d{2}|20\\d{2})").matcher(t);
+        if (m.find()) { try { return Integer.parseInt(m.group(1)); } catch (Throwable ignored) { } }
+        return 0;
+    }
+
     /** 片名可能带平台自己的修饰词，逐级剥掉后再搜，命中率会高一些 */
     private static String[] searchKeys(String title) {
         java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<String>();
@@ -169,13 +242,9 @@ public class DanmuApiSource implements DanmakuSource {
             JSONObject a = animes.optJSONObject(i);
             if (a == null) continue;
             String animeTitle = a.optString("animeTitle", "");
-            int titleScore = looseScore(kw, animeTitle);
-            // 片子对不上就整条跳过。否则会拿"斗破苍穹3：除恶"的弹幕盖到"双帝之战"上
-            if (titleScore < MIN_SCORE) continue;
-            int animeSeason = parseSeason(animeTitle);
-            if (info.season > 0 && animeSeason > 0 && animeSeason != info.season) {
-                titleScore -= 45;      // 我们要第 1 季，别拿第 2 季的弹幕来糊
-            }
+            // 严格匹配：片子对不上就整条跳过，宁可不显示也不挂错弹幕
+            int titleScore = strictScore(kw, info, animeTitle);
+            if (titleScore == Integer.MIN_VALUE) continue;
             JSONArray eps = a.optJSONArray("episodes");
             if (eps == null && a.optLong("animeId", 0) > 0) {
                 // 少数实现把剧集列表放在详情接口里
@@ -302,17 +371,6 @@ public class DanmuApiSource implements DanmakuSource {
         if (s == null) return "";
         s = s.replace('\n', ' ').trim();
         return s.length() <= n ? s : s.substring(0, n) + "…";
-    }
-
-    /** 片名相似度：忽略季/集、空格、标点，包含关系给高分 */
-    private static int looseScore(String a, String b) {
-        String x = norm(a), y = norm(b);
-        if (x.isEmpty() || y.isEmpty()) return 0;
-        if (x.equals(y)) return 60;
-        if (y.contains(x) || x.contains(y)) return 40;
-        int common = 0;
-        for (int i = 0; i < x.length(); i++) if (y.indexOf(x.charAt(i)) >= 0) common++;
-        return common * 10 / Math.max(x.length(), 1);
     }
 
     private static String norm(String s) {
