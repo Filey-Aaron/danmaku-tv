@@ -7,6 +7,7 @@
 - 播放页正常出弹幕，顶部固定弹幕也支持
 - 暂停弹幕一起停，拖动会重建当前窗口（不会把攒下的弹幕一口气倒出来）
 - 退出播放页立即隐藏，列表页/详情页不会乱弹
+- **设置页看当前剧集**：顶部显示「当前弹幕：片名 · 第X季 · 第X集」，回到设置页自动刷新，一眼确认挂的是哪部、第几集
 - 设置页藏在「播放页连按两下菜单键」里，桌面不留图标
 - 数据源接自己搭的 [danmu_api](https://github.com/huangxd-/danmu_api)，不依赖别人的公共实例
 
@@ -23,7 +24,7 @@
 
 ```bash
 # 1. 装
-adb install -r danmu-tv-1.1.3.apk
+adb install -r danmu-tv-1.1.8.apk
 
 # 2. 给悬浮窗权限
 adb shell appops set tv.yaohui.danmu SYSTEM_ALERT_WINDOW allow
@@ -38,7 +39,7 @@ adb shell settings put secure accessibility_enabled 1
 adb shell am start -n tv.yaohui.danmu/.SettingsActivity
 ```
 
-APK 见 [Releases](https://github.com/Filey-Aaron/danmaku-tv/releases/latest)，或直接下仓库里的 `danmu-tv-1.1.3.apk`。
+APK 见 [Releases](https://github.com/Filey-Aaron/danmaku-tv/releases/latest)（推荐，始终最新）。
 
 ## 为什么不用 Xposed
 
