@@ -74,11 +74,6 @@ public class OverlayView extends View {
 
     private long lastPos = -1L;
 
-    /** 一次性角标提示（例如"弹幕待同步"） */
-    private String hint = null;
-    private long hintUntil = 0L;
-    private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
     /** 被 WindowManager 摘掉时通知外面（系统会在某些时机直接移除悬浮窗） */
     public interface DetachListener { void onOverlayDetached(OverlayView v); }
 
@@ -176,14 +171,6 @@ public class OverlayView extends View {
         shadowPaint.setStyle(Paint.Style.FILL);
         shadowPaint.setShadowLayer(3.5f, 0f, 1.5f, 0xF0000000);
         startGlyphWorker();
-        hintPaint.setColor(0xE6FFFFFF);
-    }
-
-    /** 屏幕右下角飘一条小字，几秒后自动消失 */
-    public void showHint(String text) {
-        hint = text;
-        hintUntil = SystemClock.uptimeMillis() + 6000L;
-        invalidate();
     }
 
     public void setTimeline(Timeline t) {
@@ -304,7 +291,6 @@ public class OverlayView extends View {
     protected void onDraw(Canvas canvas) {
         long t0 = System.nanoTime();
         super.onDraw(canvas);
-        drawHint(canvas);
         if (timeline == null || !cfg.enabled || items.isEmpty()) {
             postInvalidateOnAnimation();
             return;
@@ -411,19 +397,6 @@ public class OverlayView extends View {
 
     private float laneY(int lane) {
         return laneHeight * (lane + 1) - laneHeight * 0.22f;
-    }
-
-    private void drawHint(Canvas canvas) {
-        if (hint == null) return;
-        long now = SystemClock.uptimeMillis();
-        if (now > hintUntil) { hint = null; return; }
-        float size = Math.max(26f, cfg.textSizePx * 0.62f);
-        hintPaint.setTextSize(size);
-        float w = hintPaint.measureText(hint);
-        float x = getWidth() - w - size * 0.8f;
-        float y = getHeight() - size * 1.4f;
-        hintPaint.setAlpha(150);
-        canvas.drawText(hint, x, y, hintPaint);
     }
 
     private void spawn(DanmakuItem it, long pos) {

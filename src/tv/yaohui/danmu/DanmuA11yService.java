@@ -114,7 +114,8 @@ public class DanmuA11yService extends AccessibilityService {
     private String lastKnownKey = "";
     /** 多久没读到真实进度 / 是否已经提示过 */
     private long noAnchorMs = 0L;
-    private boolean hintShown = false;
+    /** 最近一次取弹幕的结果，只写给设置页看；画面上不显示任何提示文字 */
+    private String lastStatus = "";
     private long posLogAt = 0L;
     private boolean audioProbeLogged = false;
     /** 自动让播放器弹控制栏（发"上"键）的节流与失败熔断 */
@@ -805,7 +806,6 @@ public class DanmuA11yService extends AccessibilityService {
         quietTick = 0;
         sessionSawUi = false;
         noAnchorMs = 0L;
-        hintShown = false;
         nudgeCount = 0;
         titleConfirmed = false;      // 还没读到真实片名，现在挂的只是上次缓存
         staleCleared = false;
@@ -1097,18 +1097,23 @@ public class DanmuA11yService extends AccessibilityService {
             failAt = now;
             failCount = 3;
             currentKey = "";
-            if (overlay != null) {
-                overlay.clearDanmaku();
-                overlay.showHint("读不到片名 · 按一下遥控器");
-            }
+            if (overlay != null) overlay.clearDanmaku();
+            setStatus("读不到片名，已清空旧弹幕（在播放页按一下遥控器能让控制栏出来）");
             lastItems = null;
             lastItemsKey = "";
         }
 
-        if (!hintShown && noAnchorMs > 12000L && overlay != null) {
-            hintShown = true;
-            overlay.showHint("弹幕待同步 · 按一下遥控器");
+        if (noAnchorMs > 12000L) {
+            setStatus("弹幕待同步：还没读到播放进度");
         }
+    }
+
+    /** 记一条"当前这部弹幕是什么情况"，供设置页显示；同一个结果只写一次 */
+    private void setStatus(String text) {
+        if (text == null || text.equals(lastStatus)) return;
+        lastStatus = text;
+        getSharedPreferences("danmu", MODE_PRIVATE).edit()
+                .putString("lastStatus", text).apply();
     }
 
     private void ensureMedia(String rawTitle) {
@@ -1259,7 +1264,6 @@ public class DanmuA11yService extends AccessibilityService {
             lastKnownPos = -1L;
             lastKnownKey = "";
             noAnchorMs = 0L;
-            hintShown = false;
             if (overlay != null) overlay.clearDanmaku();
             // reset 会把锚点一起清掉。如果这一轮刚好读到过进度，立刻接回来 ——
             // 否则控制栏一收起又要靠发"上"键去唤，用户会看到控制栏莫名反复弹出
@@ -1285,6 +1289,9 @@ public class DanmuA11yService extends AccessibilityService {
                         lastItems = items;
                         lastItemsKey = reqKey;
                         log("danmaku loaded: " + note);
+                        setStatus(items.isEmpty()
+                                ? "这部还没有弹幕（源里暂时没有内容）"
+                                : "已同步 " + items.size() + " 条弹幕");
                         if (overlay != null) overlay.setItems(items);
                         else log("overlay gone, hold · " + note);
                     }
@@ -1302,12 +1309,12 @@ public class DanmuA11yService extends AccessibilityService {
                         failKey = reqKey;
                         failAt = SystemClock.uptimeMillis();
                         failCount++;
-                        // "搜不到"是数据源没收录，重试也没用 → 只在画面上轻提示一下
-                        if (overlay != null) {
-                            if (message != null && (message.contains("没收录") || message.contains("没有")
-                                    || message.contains("没搜到"))) {
-                                overlay.showHint("这部还没有弹幕源");
-                            }
+                        // "搜不到"是数据源没收录，重试也没用 → 记进设置页，画面上什么都不显示
+                        if (message != null && (message.contains("没收录") || message.contains("没有")
+                                || message.contains("没搜到"))) {
+                            setStatus("这部还没有弹幕源（源里没有收录）");
+                        } else {
+                            setStatus("取弹幕失败：" + message);
                         }
                         if (failCount > 3) return;      // 连续失败几次就别再打了
                         final long delay = failBackoff();

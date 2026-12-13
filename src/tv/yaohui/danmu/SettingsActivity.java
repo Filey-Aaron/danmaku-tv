@@ -34,6 +34,8 @@ public class SettingsActivity extends Activity {
     private DanmuConfig cfg;
     /** 顶部醒目的「当前识别到的片名/季/集」，来自服务写入的 lastTitle/lastEp/lastSeason */
     private TextView nowPlaying;
+    /** 「当前这部的弹幕到底有没有、什么情况」，来自服务写入的 lastStatus */
+    private TextView nowStatus;
     private TextView status;
     private TextView summary;
     private TextView sourceState;
@@ -77,6 +79,13 @@ public class SettingsActivity extends Activity {
         nowPlaying.setTextColor(0xFF8FD6A8);
         nowPlaying.setPadding(0, 8, 0, 4);
         root.addView(nowPlaying);
+
+        // 画面上一句提示都不显示，弹幕拉没拉到、为什么没有，全在这一行看
+        nowStatus = new TextView(this);
+        nowStatus.setTextSize(17);
+        nowStatus.setTextColor(0xFFB9C2CF);
+        nowStatus.setPadding(0, 0, 0, 4);
+        root.addView(nowStatus);
 
         status = new TextView(this);
         status.setTextSize(17);
@@ -351,6 +360,7 @@ public class SettingsActivity extends Activity {
         if (title == null || title.trim().isEmpty()) {
             nowPlaying.setText("当前弹幕：还没识别到片名（去播放器播一集）");
             nowPlaying.setTextColor(0xFF7F8C9B);
+            refreshNowStatus(sp);
             return;
         }
         StringBuilder sb = new StringBuilder("当前弹幕：").append(title.trim());
@@ -360,6 +370,21 @@ public class SettingsActivity extends Activity {
         if (season <= 0 && ep <= 0) sb.append("（电影/单集）");
         nowPlaying.setText(sb.toString());
         nowPlaying.setTextColor(0xFF8FD6A8);
+        refreshNowStatus(sp);
+    }
+
+    /** 第二行：这部到底拉到弹幕没有。没拉到时画面上是空的，原因只写在这里 */
+    private void refreshNowStatus(android.content.SharedPreferences sp) {
+        if (nowStatus == null) return;
+        String st = sp.getString("lastStatus", "");
+        if (st == null || st.trim().isEmpty()) {
+            nowStatus.setText("弹幕状态：暂无记录");
+            nowStatus.setTextColor(0xFF9AA5B1);
+            return;
+        }
+        nowStatus.setText("弹幕状态：" + st.trim());
+        boolean ok = st.startsWith("已同步");
+        nowStatus.setTextColor(ok ? 0xFF8FD6A8 : 0xFFFFD54F);
     }
 
     /** 支持 adb 直接写配置：--es source api --es api http://... --es token xxx */
