@@ -32,6 +32,8 @@ public class SettingsActivity extends Activity {
     private static final int MIN_ALPHA = 20, MAX_ALPHA = 100;
 
     private DanmuConfig cfg;
+    /** 顶部醒目的「当前识别到的片名/季/集」，来自服务写入的 lastTitle/lastEp/lastSeason */
+    private TextView nowPlaying;
     private TextView status;
     private TextView summary;
     private TextView sourceState;
@@ -68,6 +70,13 @@ public class SettingsActivity extends Activity {
         title.setTextSize(30);
         title.setTextColor(Color.WHITE);
         root.addView(title);
+
+        // 当前识别到的片名/季/集：一眼看清现在挂的是哪部、第几集
+        nowPlaying = new TextView(this);
+        nowPlaying.setTextSize(21);
+        nowPlaying.setTextColor(0xFF8FD6A8);
+        nowPlaying.setPadding(0, 8, 0, 4);
+        root.addView(nowPlaying);
 
         status = new TextView(this);
         status.setTextSize(17);
@@ -325,6 +334,34 @@ public class SettingsActivity extends Activity {
         super.onDestroy();
     }
 
+    /** 从播放页回到设置页时拉一次最新片名，换集后这里能跟上 */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshNowPlaying();
+    }
+
+    /** 显示服务最近一次识别到的作品 + 季/集；没识别过或数据陈旧时如实说明 */
+    private void refreshNowPlaying() {
+        if (nowPlaying == null) return;
+        android.content.SharedPreferences sp = getSharedPreferences("danmu", MODE_PRIVATE);
+        String title = sp.getString("lastTitle", "");
+        int ep = sp.getInt("lastEp", 0);
+        int season = sp.getInt("lastSeason", 0);
+        if (title == null || title.trim().isEmpty()) {
+            nowPlaying.setText("当前弹幕：还没识别到片名（去播放器播一集）");
+            nowPlaying.setTextColor(0xFF7F8C9B);
+            return;
+        }
+        StringBuilder sb = new StringBuilder("当前弹幕：").append(title.trim());
+        if (season > 0) sb.append(" · 第").append(season).append("季");
+        if (ep > 0) sb.append(" · 第").append(ep).append("集");
+        // 严格匹配模式下，源里没有的作品会什么都不显示 —— 这里补一句，免得误会
+        if (season <= 0 && ep <= 0) sb.append("（电影/单集）");
+        nowPlaying.setText(sb.toString());
+        nowPlaying.setTextColor(0xFF8FD6A8);
+    }
+
     /** 支持 adb 直接写配置：--es source api --es api http://... --es token xxx */
     private void applyIntentExtras() {
         Intent it = getIntent();
@@ -537,6 +574,7 @@ public class SettingsActivity extends Activity {
         lastProbeView.setText(lp == null || lp.isEmpty()
                 ? "识别记录：还没在任何播放器里识别过"
                 : "识别记录：" + lp);
+        refreshNowPlaying();
         if (testResult.getText().length() == 0) {
             testResult.setText("「测试连接」会用最近播过的片名试拉一次，先确认服务器在跑");
         }
